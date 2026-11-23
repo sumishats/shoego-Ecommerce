@@ -30,9 +30,9 @@ func main() {
 	docs.SwaggerInfo.Title = "Shoego API"
 	docs.SwaggerInfo.Description = "Shoego API Documentation"
 	docs.SwaggerInfo.Version = "1.0"
-	docs.SwaggerInfo.Host = "localhost:8080"
+	docs.SwaggerInfo.Host = "builtbysumish.site"
 	docs.SwaggerInfo.BasePath = ""
-	docs.SwaggerInfo.Schemes = []string{"http"}
+	docs.SwaggerInfo.Schemes = []string{"https"}
 
 	cfg, err := config.LoadConfig()
 	if err != nil {
@@ -56,6 +56,7 @@ func main() {
 	// Configure trusted proxy
 	if err := router.SetTrustedProxies([]string{"127.0.0.1"}); err != nil {
 		log.Fatal(err)
+	}
 
 		router.Static("/images", "./images")
 
@@ -69,5 +70,5 @@ func main() {
 		if err := router.Run("0.0.0.0:8080"); err != nil {
 			log.Fatalf("Local host Errors %v", err)
 		}
-	}
+	
 }
