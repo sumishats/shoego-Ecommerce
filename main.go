@@ -53,7 +53,6 @@ func main() {
 
 	router := gin.Default()
 
-	// Configure trusted proxy
 	if err := router.SetTrustedProxies([]string{"127.0.0.1"}); err != nil {
 		log.Fatal(err)
 	}
