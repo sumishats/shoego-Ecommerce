@@ -75,20 +75,20 @@ func UpdateCartQuantity(c *gin.Context) {
 		return
 	}
 
-	// UPDATED
+
 	cartItemIDStr := c.Param("cart_item_id")
 
-	// UPDATED
+	
 	cartItemID64, err := strconv.ParseUint(cartItemIDStr, 10, 64)
 
-	// UPDATED
+	
 	if err != nil || cartItemID64 == 0 {
 		errRes := response.ClientResponse(http.StatusBadRequest, "invalid cart item id", nil, "invalid cart item id")
 		c.JSON(http.StatusBadRequest, errRes)
 		return
 	}
 
-	// UPDATED
+
 	cartItemID := uint(cartItemID64)
 
 	var req models.UpdateCartQuantityRequest
@@ -98,7 +98,7 @@ func UpdateCartQuantity(c *gin.Context) {
 		return
 	}
 
-	// UPDATED
+	
 	err = usecase.UpdateCartQuantity(userID, cartItemID, req.Action)
 	if err != nil {
 		errRes := response.ClientResponse(http.StatusBadRequest, "failed to update cart quantity", nil, err.Error())
@@ -110,49 +110,16 @@ func UpdateCartQuantity(c *gin.Context) {
 	c.JSON(http.StatusOK, successRes)
 }
 
-// func UpdateCartQuantity(c *gin.Context) {
-// 	userID, ok := getUserIDFromContext(c)
-// 	if !ok {
-// 		return
-// 	}
-
-// 	productIDStr := c.Param("product_id")
-// 	productID64, err := strconv.ParseUint(productIDStr, 10, 64)
-// 	if err != nil {
-// 		errRes := response.ClientResponse(http.StatusBadRequest, "invalid product id", nil, err.Error())
-// 		c.JSON(http.StatusBadRequest, errRes)
-// 		return
-// 	}
-// 	productID := uint(productID64)
-
-// 	var req models.UpdateCartQuantityRequest
-// 	if err := c.ShouldBindJSON(&req); err != nil {
-// 		errRes := response.ClientResponse(http.StatusBadRequest, "invalid request body", nil, err.Error())
-// 		c.JSON(http.StatusBadRequest, errRes)
-// 		return
-// 	}
-
-// 	err = usecase.UpdateCartQuantity(userID, productID, req.Action)
-// 	if err != nil {
-// 		errRes := response.ClientResponse(http.StatusBadRequest, "failed to update cart quantity", nil, err.Error())
-// 		c.JSON(http.StatusBadRequest, errRes)
-// 		return
-// 	}
-
-// 	successRes := response.ClientResponse(http.StatusOK, "cart quantity updated successfully", nil, nil)
-// 	c.JSON(http.StatusOK, successRes)
-// }
-
 func RemoveCartItem(c *gin.Context) {
 	userID, ok := getUserIDFromContext(c)
 	if !ok {
 		return
 	}
 
-	// UPDATED: Get cart item ID instead of product ID
+	
 	cartItemIDStr := c.Param("cart_item_id")
 
-	// UPDATED
+
 	cartItemID64, err := strconv.ParseUint(cartItemIDStr, 10, 64)
 
 	if err != nil || cartItemID64 == 0 {
@@ -161,10 +128,10 @@ func RemoveCartItem(c *gin.Context) {
 		return
 	}
 
-	// UPDATED
+
 	cartItemID := uint(cartItemID64)
 
-	// UPDATED: Pass cart item ID to usecase
+	// Pass cart item ID to usecase
 	err = usecase.RemoveCartItem(userID, cartItemID)
 	if err != nil {
 		errRes := response.ClientResponse(http.StatusBadRequest, "failed to remove cart item", nil, err.Error())
@@ -176,31 +143,6 @@ func RemoveCartItem(c *gin.Context) {
 	c.JSON(http.StatusOK, successRes)
 }
 
-// func RemoveCartItem(c *gin.Context) {
-// 	userID, ok := getUserIDFromContext(c)
-// 	if !ok {
-// 		return
-// 	}
-
-// 	productIDStr := c.Param("product_id")
-// 	productID64, err := strconv.ParseUint(productIDStr, 10, 64)
-// 	if err != nil {
-// 		errRes := response.ClientResponse(http.StatusBadRequest, "invalid product id", nil, err.Error())
-// 		c.JSON(http.StatusBadRequest, errRes)
-// 		return
-// 	}
-// 	productID := uint(productID64)
-
-// 	err = usecase.RemoveCartItem(userID, productID)
-// 	if err != nil {
-// 		errRes := response.ClientResponse(http.StatusBadRequest, "failed to remove cart item", nil, err.Error())
-// 		c.JSON(http.StatusBadRequest, errRes)
-// 		return
-// 	}
-
-// 	successRes := response.ClientResponse(http.StatusOK, "cart item removed successfully", nil, nil)
-// 	c.JSON(http.StatusOK, successRes)
-// }
 
 func ValidateCartCheckout(c *gin.Context) {
 	userID, ok := getUserIDFromContext(c)

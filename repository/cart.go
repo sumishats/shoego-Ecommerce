@@ -8,7 +8,7 @@ import (
 
 	"gorm.io/gorm"
 )
-// NEW: Get a specific cart item belonging to the user
+// Get a specific cart item belonging to the user
 func GetCartItemByUserIDAndCartItemID(userID uint,cartItemID uint,) (*domain.CartItem, error) {
 
     var item domain.CartItem
@@ -109,7 +109,7 @@ func UpdateCartItemQuantity(cartItemID uint, quantity int) error {
 func DeleteCartItem(cartID, productID uint) error {
 	return database.DB.Where("cart_id = ? AND product_id = ?", cartID, productID).Delete(&domain.CartItem{}).Error
 }
-// NEW FUNCTION
+
 func DeleteCartItemByID(cartItemID uint) error {
 	return database.DB.
 		Where("id = ?", cartItemID).Delete(&domain.CartItem{}).Error
@@ -119,7 +119,6 @@ func DeleteCartItemByID(cartItemID uint) error {
 // fetch all cart items for user with product details
 func GetCartItemsByUserID(userID uint) ([]domain.CartItem, error) {
 	var items []domain.CartItem
-	// err := database.DB.Model(&domain.CartItem{}).Joins("JOIN carts ON carts.id = cart_items.cart_id").Where("carts.user_id = ?", userID).Preload("Product").Preload("Variant").Preload("Product.Category").Preload("Product.Images").Find(&items).Error
 	err := database.DB.
 		Model(&domain.CartItem{}).
 		Joins("JOIN carts ON carts.id = cart_items.cart_id").
