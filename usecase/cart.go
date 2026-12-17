@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"errors"
-	"shoego/domain"
 	"shoego/models"
 	"shoego/repository"
 
@@ -11,7 +10,15 @@ import (
 
 const MaxCartQuantityPerProduct = 5
 
-func AddToCart(userID uint, productID uint, variantID *uint) error {
+func AddToCart(userID uint, productID uint, variantID *uint, quantity int) error {
+
+	if quantity <= 0 {
+		return errors.New("quantity must be greater than zero")
+	}
+
+	if quantity > MaxCartQuantityPerProduct {
+		return errors.New("maximum quantity limit reached")
+	}
 
 	product, err := repository.GetProductForCart(productID)
 	if err != nil {
@@ -29,56 +36,67 @@ func AddToCart(userID uint, productID uint, variantID *uint) error {
 		return errors.New("category is unavailable")
 	}
 
-	var variant *domain.ProductVariant
+	stock := product.Stock
 
 	if variantID != nil {
 
-		v, err := repository.GetVariantByID(*variantID)
+		variant, err := repository.GetVariantByID(*variantID)
 		if err != nil {
 			return errors.New("variant not found")
 		}
 
-		
-		if v.ProductID != productID {
+		if variant.ProductID != productID {
 			return errors.New("invalid variant")
 		}
 
-		if v.Stock <= 0 {
-			return errors.New("variant out of stock")
-		}
-
-		variant = v
+		stock = variant.Stock
 	}
 
-	// Get or create user cart
+	if stock <= 0 {
+		return errors.New("product is out of stock")
+	}
+
+	if quantity > stock {
+		return errors.New("cannot add more than available stock")
+	}
+
 	cart, err := repository.GetOrCreateCart(userID)
 	if err != nil {
 		return err
 	}
 
-	item, err := repository.GetCartItem(cart.ID,productID,variantID,)
+	item, err := repository.GetCartItem(
+		cart.ID,
+		productID,
+		variantID,
+	)
 
+	// If item already exists in cart
 	if err == nil {
 
-		newQty := item.Quantity + 1
+		newQty := item.Quantity + quantity
 
-		if variant != nil {
-			if newQty > variant.Stock {
-				return errors.New("cannot add more than available stock")
-			}
+		if newQty > stock {
+			return errors.New("cannot add more than available stock")
 		}
 
 		if newQty > MaxCartQuantityPerProduct {
 			return errors.New("maximum quantity limit reached")
 		}
 
-		err = repository.UpdateCartItemQuantity(item.ID,newQty,)
+		err = repository.UpdateCartItemQuantity(
+			item.ID,
+			newQty,
+		)
 
 		if err != nil {
 			return err
 		}
 
-		_ = repository.RemoveProductFromWishlist(userID,productID,)
+		_ = repository.RemoveProductFromWishlist(
+			userID,
+			productID,
+		)
 
 		return nil
 	}
@@ -87,16 +105,106 @@ func AddToCart(userID uint, productID uint, variantID *uint) error {
 		return err
 	}
 
-	err = repository.CreateCartItem(cart.ID,productID,variantID,1,)
+	// If item does not exist in cart
+	err = repository.CreateCartItem(cart.ID, productID, variantID, quantity)
 
 	if err != nil {
 		return err
 	}
 
-	_ = repository.RemoveProductFromWishlist(userID,productID,)
+	_ = repository.RemoveProductFromWishlist(
+		userID,
+		productID,
+	)
 
 	return nil
 }
+
+// func AddToCart(userID uint, productID uint, variantID *uint) error {
+
+// 	product, err := repository.GetProductForCart(productID)
+// 	if err != nil {
+// 		if errors.Is(err, gorm.ErrRecordNotFound) {
+// 			return errors.New("product not found")
+// 		}
+// 		return err
+// 	}
+
+// 	if !product.IsListed {
+// 		return errors.New("product is unavailable")
+// 	}
+
+// 	if !product.Category.IsListed {
+// 		return errors.New("category is unavailable")
+// 	}
+
+// 	var variant *domain.ProductVariant
+
+// 	if variantID != nil {
+
+// 		v, err := repository.GetVariantByID(*variantID)
+// 		if err != nil {
+// 			return errors.New("variant not found")
+// 		}
+
+// 		if v.ProductID != productID {
+// 			return errors.New("invalid variant")
+// 		}
+
+// 		if v.Stock <= 0 {
+// 			return errors.New("variant out of stock")
+// 		}
+
+// 		variant = v
+// 	}
+
+// 	// Get or create user cart
+// 	cart, err := repository.GetOrCreateCart(userID)
+// 	if err != nil {
+// 		return err
+// 	}
+
+// 	item, err := repository.GetCartItem(cart.ID,productID,variantID,)
+
+// 	if err == nil {
+
+// 		newQty := item.Quantity + 1
+
+// 		if variant != nil {
+// 			if newQty > variant.Stock {
+// 				return errors.New("cannot add more than available stock")
+// 			}
+// 		}
+
+// 		if newQty > MaxCartQuantityPerProduct {
+// 			return errors.New("maximum quantity limit reached")
+// 		}
+
+// 		err = repository.UpdateCartItemQuantity(item.ID,newQty,)
+
+// 		if err != nil {
+// 			return err
+// 		}
+
+// 		_ = repository.RemoveProductFromWishlist(userID,productID,)
+
+// 		return nil
+// 	}
+
+// 	if !errors.Is(err, gorm.ErrRecordNotFound) {
+// 		return err
+// 	}
+
+// 	err = repository.CreateCartItem(cart.ID,productID,variantID,1,)
+
+// 	if err != nil {
+// 		return err
+// 	}
+
+// 	_ = repository.RemoveProductFromWishlist(userID,productID,)
+
+// 	return nil
+// }
 
 func GetCart(userID uint) (*models.CartResponse, error) {
 
@@ -122,6 +230,12 @@ func GetCart(userID uint) (*models.CartResponse, error) {
 		// If this cart item has a variant, use variant stock instead
 		if item.VariantID != nil {
 			stock = item.Variant.Stock
+		}
+
+		maxQuantity := min(stock, MaxCartQuantityPerProduct)
+
+		if maxQuantity < 0 {
+			maxQuantity = 0
 		}
 
 		if !product.IsListed {
@@ -194,6 +308,7 @@ func GetCart(userID uint) (*models.CartResponse, error) {
 		}
 
 		resp.Items = append(resp.Items, models.CartItemResponse{
+			CartItemID:      item.ID,
 			ProductID:       product.ID,
 			VariantID:       item.VariantID,
 			Size:            size,
@@ -203,7 +318,8 @@ func GetCart(userID uint) (*models.CartResponse, error) {
 			OfferPercentage: offerPercentage,
 			OfferName:       offerName,
 			Quantity:        item.Quantity,
-			Stock:           item.Variant.Stock,
+			Stock:           stock,
+			MaxQuantity:     maxQuantity,
 			CategoryName:    product.Category.Name,
 			Images:          images,
 			Subtotal:        subtotal,
@@ -211,12 +327,17 @@ func GetCart(userID uint) (*models.CartResponse, error) {
 			IsAvailable:     isAvailable,
 		})
 	}
+	// NEW: Disable checkout when the cart is empty
+	if len(resp.Items) == 0 {
+		resp.CheckoutAllowed = false
+	}
 
 	return resp, nil
 }
+func UpdateCartQuantity(userID, cartItemID uint, action string) error {
 
-func UpdateCartQuantity(userID, productID uint, action string) error {
-	item, err := repository.GetCartItemByUserIDAndProductID(userID, productID)
+	// UPDATED: Find cart item using cart item ID
+	item, err := repository.GetCartItemByUserIDAndCartItemID(userID, cartItemID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return errors.New("cart item not found")
@@ -224,24 +345,46 @@ func UpdateCartQuantity(userID, productID uint, action string) error {
 		return err
 	}
 
-	product, err := repository.GetProductForCart(productID)
-	if err != nil {
-		return err
-	}
-
 	switch action {
+
 	case "increment":
+
+		// UPDATED: Get product using item.ProductID
+		product, err := repository.GetProductForCart(item.ProductID)
+		if err != nil {
+			return err
+		}
+
 		newQty := item.Quantity + 1
 
 		if !product.IsListed || !product.Category.IsListed {
 			return errors.New("product is unavailable")
 		}
 
-		if product.Stock <= 0 {
+		// NEW: Default product stock
+		stock := product.Stock
+
+		// NEW: Check variant stock if variant exists
+		if item.VariantID != nil {
+			variant, err := repository.GetVariantByID(*item.VariantID)
+			if err != nil {
+				return err
+			}
+
+			if variant.ProductID != item.ProductID {
+				return errors.New("invalid variant")
+			}
+
+			stock = variant.Stock
+		}
+
+		// UPDATED: Check correct stock
+		if stock <= 0 {
 			return errors.New("product is out of stock")
 		}
 
-		if newQty > product.Stock {
+		// UPDATED: Validate available stock
+		if newQty > stock {
 			return errors.New("cannot add more than available stock")
 		}
 
@@ -252,10 +395,12 @@ func UpdateCartQuantity(userID, productID uint, action string) error {
 		return repository.UpdateCartItemQuantity(item.ID, newQty)
 
 	case "decrement":
+
 		newQty := item.Quantity - 1
 
 		if newQty <= 0 {
-			return repository.DeleteCartItem(item.CartID, productID)
+			// UPDATED: Delete exact cart item
+			return repository.DeleteCartItemByID(item.ID)
 		}
 
 		return repository.UpdateCartItemQuantity(item.ID, newQty)
@@ -264,9 +409,60 @@ func UpdateCartQuantity(userID, productID uint, action string) error {
 		return errors.New("invalid action")
 	}
 }
+// func UpdateCartQuantity(userID, productID uint, action string) error {
+// 	item, err := repository.GetCartItemByUserIDAndProductID(userID, productID)
+// 	if err != nil {
+// 		if errors.Is(err, gorm.ErrRecordNotFound) {
+// 			return errors.New("cart item not found")
+// 		}
+// 		return err
+// 	}
 
-func RemoveCartItem(userID, productID uint) error {
-	item, err := repository.GetCartItemByUserIDAndProductID(userID, productID)
+// 	product, err := repository.GetProductForCart(productID)
+// 	if err != nil {
+// 		return err
+// 	}
+
+// 	switch action {
+// 	case "increment":
+// 		newQty := item.Quantity + 1
+
+// 		if !product.IsListed || !product.Category.IsListed {
+// 			return errors.New("product is unavailable")
+// 		}
+
+// 		if product.Stock <= 0 {
+// 			return errors.New("product is out of stock")
+// 		}
+
+// 		if newQty > product.Stock {
+// 			return errors.New("cannot add more than available stock")
+// 		}
+
+// 		if newQty > MaxCartQuantityPerProduct {
+// 			return errors.New("maximum quantity limit reached")
+// 		}
+
+// 		return repository.UpdateCartItemQuantity(item.ID, newQty)
+
+	
+// 	case "decrement":
+// 		newQty := item.Quantity - 1
+
+// 		if newQty <= 0 {
+// 			return repository.DeleteCartItemByID(item.ID) // UPDATED
+// 		}
+
+// 		return repository.UpdateCartItemQuantity(item.ID, newQty)
+
+// 	default:
+// 		return errors.New("invalid action")
+// 	}
+// }
+
+func RemoveCartItem(userID, cartItemID uint) error {
+	item, err := repository.GetCartItemByUserIDAndCartItemID(userID, cartItemID)
+
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return errors.New("cart item not found")
@@ -274,7 +470,7 @@ func RemoveCartItem(userID, productID uint) error {
 		return err
 	}
 
-	return repository.DeleteCartItem(item.CartID, productID)
+	return repository.DeleteCartItemByID(item.ID)
 }
 
 func ValidateCartForCheckout(userID uint) error {

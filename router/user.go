@@ -54,8 +54,9 @@ func UserRoutes(r *gin.RouterGroup, db *gorm.DB) *gin.RouterGroup {
 
 		userProtected.POST("/cart", handlers.AddToCart)
 		userProtected.GET("/cart", handlers.GetCart)
-		userProtected.PATCH("/cart/:product_id", handlers.UpdateCartQuantity)
-		userProtected.DELETE("/cart/:product_id", handlers.RemoveCartItem)
+		//userProtected.PATCH("/cart/:product_id", handlers.UpdateCartQuantity)
+		userProtected.PATCH("/cart/:cart_item_id", handlers.UpdateCartQuantity)
+		userProtected.DELETE("/cart/:cart_item_id", handlers.RemoveCartItem)
 		userProtected.GET("/cart/validate", handlers.ValidateCartCheckout)
 	}
 	{
