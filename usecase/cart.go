@@ -105,7 +105,7 @@ func AddToCart(userID uint, productID uint, variantID *uint, quantity int) error
 		return err
 	}
 
-	// If item does not exist in cart
+
 	err = repository.CreateCartItem(cart.ID, productID, variantID, quantity)
 
 	if err != nil {
@@ -242,7 +242,6 @@ func GetCart(userID uint) (*models.CartResponse, error) {
 			IsAvailable:     isAvailable,
 		})
 	}
-	// NEW: Disable checkout when the cart is empty
 	if len(resp.Items) == 0 {
 		resp.CheckoutAllowed = false
 	}
@@ -323,7 +322,6 @@ func UpdateCartQuantity(userID, cartItemID uint, action string) error {
 		return errors.New("invalid action")
 	}
 }
-
 
 func RemoveCartItem(userID, cartItemID uint) error {
 	item, err := repository.GetCartItemByUserIDAndCartItemID(userID, cartItemID)

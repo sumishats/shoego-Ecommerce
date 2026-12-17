@@ -115,7 +115,6 @@ func DeleteCartItemByID(cartItemID uint) error {
 		Where("id = ?", cartItemID).Delete(&domain.CartItem{}).Error
 }
 
-
 // fetch all cart items for user with product details
 func GetCartItemsByUserID(userID uint) ([]domain.CartItem, error) {
 	var items []domain.CartItem

@@ -75,20 +75,20 @@ func UpdateCartQuantity(c *gin.Context) {
 		return
 	}
 
-
+	
 	cartItemIDStr := c.Param("cart_item_id")
 
 	
 	cartItemID64, err := strconv.ParseUint(cartItemIDStr, 10, 64)
 
-	
+
 	if err != nil || cartItemID64 == 0 {
 		errRes := response.ClientResponse(http.StatusBadRequest, "invalid cart item id", nil, "invalid cart item id")
 		c.JSON(http.StatusBadRequest, errRes)
 		return
 	}
 
-
+	
 	cartItemID := uint(cartItemID64)
 
 	var req models.UpdateCartQuantityRequest
@@ -119,7 +119,7 @@ func RemoveCartItem(c *gin.Context) {
 	
 	cartItemIDStr := c.Param("cart_item_id")
 
-
+	
 	cartItemID64, err := strconv.ParseUint(cartItemIDStr, 10, 64)
 
 	if err != nil || cartItemID64 == 0 {
