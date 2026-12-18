@@ -230,6 +230,11 @@ func GetUserAddresses(userID uint) ([]models.AddressResponse, error) {
 }
 
 func AddUserAddress(userID uint, req models.AddAddressRequest) error {
+
+	if !helper.IsValidPincode(req.Pincode) {
+		return errors.New("invalid pincode: must be 6 digits and cannot start with zero")
+	}
+
 	if req.IsDefault {
 		_ = repository.ClearDefaultAddresses(userID)
 	}
@@ -259,6 +264,12 @@ func EditUserAddress(userID uint, addressID uint, req models.EditAddressRequest)
 		return errors.New("address does not belong to this user")
 	}
 
+	// Validate pincode
+	if !helper.IsValidPincode(req.Pincode) {
+		return errors.New("invalid pincode: must be 6 digits and cannot start with zero")
+	}
+
+	
 	if req.IsDefault {
 		_ = repository.ClearDefaultAddresses(userID)
 	}
