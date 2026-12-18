@@ -131,18 +131,60 @@ func SoftDeleteCategory(id uint) error {
 }
 
 func IsCategoryExists(name string) (bool, error) {
-	var count int64
-	err := database.DB.Model(&domain.Category{}).Where("LOWER(name) = LOWER(?)", name).Count(&count).Error
+    var count int64
 
-	return count > 0, err
+    err := database.DB.Unscoped().
+        Model(&domain.Category{}).
+        Where("LOWER(name) = LOWER(?)", name).
+        Count(&count).Error
+
+    return count > 0, err
+}
+
+func GetCategoryByNameUnscoped(name string) (*domain.Category, error) {
+    var category domain.Category
+
+    err := database.DB.Unscoped().
+        Where("LOWER(name) = LOWER(?)", name).
+        First(&category).Error
+
+    if err != nil {
+        return nil, err
+    }
+
+    return &category, nil
+}
+
+func RestoreCategory(id uint, description string) error {
+    result := database.DB.Unscoped().
+        Model(&domain.Category{}).
+        Where("id = ? AND deleted_at IS NOT NULL", id).
+        Updates(map[string]interface{}{
+            "deleted_at":  nil,
+            "is_listed":   true,
+            "description": description,
+        })
+
+    if result.Error != nil {
+        return result.Error
+    }
+
+    if result.RowsAffected == 0 {
+        return errors.New("deleted category not found")
+    }
+
+    return nil
 }
 
 func CheckCategoryExistsForUpdate(name string, id uint) (bool, error) {
-	//check in any category have same name
-	var count int64
-	err := database.DB.Model(&domain.Category{}).Where("LOWER(name)=LOWER(?) AND id != ?", name, id).Count(&count).Error
+    var count int64
 
-	return count > 0, err
+    err := database.DB.Unscoped().
+        Model(&domain.Category{}).
+        Where("LOWER(name) = LOWER(?) AND id != ?", name, id).
+        Count(&count).Error
+
+    return count > 0, err
 }
 
 func ListCategories(search string, page, limit int) ([]domain.Category, int64, error) {
@@ -172,7 +214,9 @@ func GetUserProducts(query models.UserProductQuery) ([]domain.Product, int64, er
 	var totalCount int64
 
 	db := database.DB.Model(&domain.Product{}).Preload("Images").Preload("ProductOffers").Preload("Category.CategoryOffers").Joins("JOIN categories ON categories.id = products.category_id").
-		Where("products.is_listed = ? AND categories.is_listed = ?", true, true)
+	Where(
+		"products.is_listed = ? AND categories.is_listed = ? AND categories.deleted_at IS NULL",true, true,
+	)
 
 	if strings.TrimSpace(query.Search) != "" {
 		searchValue := "%" + strings.TrimSpace(query.Search) + "%"
@@ -180,19 +224,19 @@ func GetUserProducts(query models.UserProductQuery) ([]domain.Product, int64, er
 	}
 
 	if query.CategoryID > 0 {
-		db = db.Where("category_id = ?", query.CategoryID)
+		db = db.Where("products.category_id = ?", query.CategoryID)
 	}
-
+	
 	if query.BrandID > 0 {
-		db = db.Where("brand_id = ?", query.BrandID)
+		db = db.Where("products.brand_id = ?", query.BrandID)
 	}
-
+	
 	if query.MinPrice > 0 {
-		db = db.Where("price >= ?", query.MinPrice)
+		db = db.Where("products.price >= ?", query.MinPrice)
 	}
-
+	
 	if query.MaxPrice > 0 {
-		db = db.Where("price <= ?", query.MaxPrice)
+		db = db.Where("products.price <= ?", query.MaxPrice)
 	}
 
 	switch query.Sort {
@@ -209,7 +253,7 @@ func GetUserProducts(query models.UserProductQuery) ([]domain.Product, int64, er
 	case "new_arrivals":
 		db = db.Order("products.created_at DESC")
 	default:
-		db = db.Order("created_at DESC")
+		db = db.Order("products.created_at DESC")
 	}
 
 	//count total page
@@ -225,35 +269,46 @@ func GetUserProducts(query models.UserProductQuery) ([]domain.Product, int64, er
 
 	return products, totalCount, nil
 }
-
 func GetUserProductDetails(productID uint) (*domain.Product, error) {
-	//fetch  product details by id
-	var product domain.Product
+    var product domain.Product
 
-	err := database.DB.Model(&domain.Product{}).Preload("Images").Preload("Category").Preload("Variants").Joins("JOIN categories ON categories.id = products.category_id").Where(
-		"products.id = ? AND products.is_listed = ? AND categories.is_listed = ?", productID, true, true).First(&product).Error
+    err := database.DB.Model(&domain.Product{}).
+        Preload("Images").
+        Preload("Category").
+        Preload("Variants").
+        Joins("JOIN categories ON categories.id = products.category_id").
+        Where(
+            "products.id = ? AND products.is_listed = ? AND categories.is_listed = ? AND categories.deleted_at IS NULL",
+            productID, true, true,
+        ).
+        First(&product).Error
 
-	if err != nil {
-		return nil, err
-	}
+    if err != nil {
+        return nil, err
+    }
 
-	return &product, nil
+    return &product, nil
 }
 
 func GetRelatedUserProducts(categoryID uint, productID uint, limit int) ([]domain.Product, error) {
-	var products []domain.Product
+    var products []domain.Product
 
-	err := database.DB.Model(&domain.Product{}).Preload("Images").Joins("JOIN categories ON categories.id = products.category_id").
-		Where("products.category_id = ? AND products.id != ? AND products.is_listed = ? AND categories.is_listed = ?", categoryID, productID, true, true).
-		Order("created_at DESC").
-		Limit(limit).
-		Find(&products).Error
+    err := database.DB.Model(&domain.Product{}).
+        Preload("Images").
+        Joins("JOIN categories ON categories.id = products.category_id").
+        Where(
+            "products.category_id = ? AND products.id != ? AND products.is_listed = ? AND categories.is_listed = ? AND categories.deleted_at IS NULL",
+            categoryID, productID, true, true,
+        ).
+        Order("products.created_at DESC").
+        Limit(limit).
+        Find(&products).Error
 
-	if err != nil {
-		return nil, err
-	}
+    if err != nil {
+        return nil, err
+    }
 
-	return products, nil
+    return products, nil
 }
 
 //user category

@@ -10,6 +10,8 @@ import (
 	"shoego/repository"
 	"strconv"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // admin product
@@ -244,26 +246,48 @@ func DeleteVariant(variantID uint) error {
 //admin category managent
 
 func AddCategory(data models.AddCategory) error {
-	exists, _ := repository.IsCategoryExists(data.Name)
-	if exists {
+	category, err := repository.GetCategoryByNameUnscoped(data.Name)
+
+	if err == nil {
+
+		// Restore the category if it was soft deleted.
+		if category.DeletedAt.Valid {
+			return repository.RestoreCategory(
+				category.ID,
+				data.Description,
+			)
+		}
+
+	
 		return errors.New("category already exists")
 	}
 
-	category := domain.Category{
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+
+	// Create a completely new category.
+	newCategory := domain.Category{
 		Name:        data.Name,
 		Description: data.Description,
 	}
 
-	return repository.CreateCategory(&category)
+	return repository.CreateCategory(&newCategory)
 }
 
 func EditCategory(id uint, data models.UpdateCategory) error {
 	category, err := repository.GetCategoryByID(id)
+
 	if err != nil {
 		return errors.New("category not found")
 	}
 
-	exists, _ := repository.CheckCategoryExistsForUpdate(data.Name, id)
+	exists, err := repository.CheckCategoryExistsForUpdate(data.Name, id)
+
+	if err != nil {
+		return err
+	}
+
 	if exists {
 		return errors.New("category already exists")
 	}
@@ -273,7 +297,6 @@ func EditCategory(id uint, data models.UpdateCategory) error {
 
 	return repository.UpdateCategory(category)
 }
-
 func DeleteCategory(id uint) error {
 	_, err := repository.GetCategoryByID(id)
 	if err != nil {
