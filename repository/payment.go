@@ -100,51 +100,6 @@ func UpdateOrderAfterPayment(orderID uint) error {
 		Error
 }
 
-// func ReduceStockAfterPayment(orderID uint) error {
-
-// 	return database.DB.Transaction(func(tx *gorm.DB) error {
-
-// 		var orderItems []domain.OrderItem
-
-// 		err := tx.Where("order_id = ?", orderID).Find(&orderItems).Error
-// 		if err != nil {
-// 			return err
-// 		}
-
-// 		for _, item := range orderItems {
-
-// 			if item.VariantID != nil {
-
-// 				result := tx.Model(&domain.ProductVariant{}).
-// 					Where("id = ? AND stock >= ?", *item.VariantID, item.Quantity).
-// 					Update("stock", gorm.Expr("stock - ?", item.Quantity))
-
-// 				if result.Error != nil {
-// 					return result.Error
-// 				}
-
-// 				if result.RowsAffected == 0 {
-// 					return errors.New("variant stock unavailable")
-// 				}
-
-// 			} else {
-// 				result := tx.Model(&domain.Product{}).
-// 					Where("id = ? AND stock >= ?", item.ProductID, item.Quantity).
-// 					Update("stock", gorm.Expr("stock - ?", item.Quantity))
-
-// 				if result.Error != nil {
-// 					return result.Error
-// 				}
-
-// 				if result.RowsAffected == 0 {
-// 					return errors.New("product stock unavailable")
-// 				}
-// 			}
-// 		}
-
-// 		return nil
-// 	})
-// }
 
 func ReduceStockAfterPaymentTx(tx *gorm.DB, orderID uint) error {
 	var orderItems []domain.OrderItem
@@ -192,93 +147,164 @@ func ReduceStockAfterPaymentTx(tx *gorm.DB, orderID uint) error {
 func UpdateOrderPaymentStatus(orderID uint, status string) error {
 	return database.DB.Model(&domain.Order{}).Where("id = ?", orderID).Update("payment_status", status).Error
 }
+func ProcessWebhookPaymentSuccessTx(tx *gorm.DB,razorpayOrderID string,razorpayPaymentID string,amountPaise int64,) (uint, error) {
 
-// Process successful payment and stock deduction atomically.
-func ProcessWebhookPaymentSuccessTx(
-	tx *gorm.DB,
-	razorpayOrderID string,
-	razorpayPaymentID string,
-	amountPaise int64,
-) (uint, error) {
-	var payment domain.Payment
+    var payment domain.Payment
 
-	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("razorpay_order_id = ?", razorpayOrderID).
-		First(&payment).Error
-	if err != nil {
-		return 0, err
-	}
+    err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+        Where("razorpay_order_id = ?", razorpayOrderID).
+        First(&payment).Error
 
-	if payment.Status == "paid" {
-		return payment.UserID, nil
-	}
+    if err != nil {
+        return 0, err
+    }
 
-	expectedPaise := int64(math.Round(payment.Amount * 100))
-	if amountPaise != expectedPaise {
-		return 0, errors.New("payment amount mismatch")
-	}
+    // Validate payment amount.
+    expectedPaise := int64(math.Round(payment.Amount * 100))
 
-	// Update payment status and payment ID.
-	err = tx.Model(&domain.Payment{}).
-		Where("id = ?", payment.ID).
-		Updates(map[string]interface{}{
-			"status":              "paid",
-			"razorpay_payment_id": razorpayPaymentID,
-		}).Error
-	if err != nil {
-		return 0, err
-	}
+    if amountPaise != expectedPaise {
+        return 0, errors.New("payment amount mismatch")
+    }
 
-	// Update the order.
-	err = tx.Model(&domain.Order{}).
-		Where("id = ?", payment.OrderID).
-		Updates(map[string]interface{}{
-			"payment_status": "paid",
-			"order_status":   "placed",
-		}).Error
-	if err != nil {
-		return 0, err
-	}
+    // Prevent duplicate payment processing.
+    if payment.Status == "paid" {
 
-	// Deduct product/variant stock in this same transaction.
-	err = ReduceStockAfterPaymentTx(tx, payment.OrderID)
-	if err != nil {
-		return 0, err
-	}
+        if payment.RazorpayPaymentID != razorpayPaymentID {
+            return 0, errors.New("order already paid using another payment")
+        }
 
-	return payment.UserID, nil
+        return 0, nil
+    }
+
+    var order domain.Order
+
+    err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+        First(&order, payment.OrderID).Error
+
+    if err != nil {
+        return 0, err
+    }
+
+    // Only orders awaiting payment can become placed.
+    if order.OrderStatus != "pending" &&
+        order.OrderStatus != "payment_failed" {
+        return 0, errors.New("order is not awaiting payment")
+    }
+
+   
+    err = tx.Model(&domain.Payment{}).
+        Where("id = ?", payment.ID).
+        Updates(map[string]interface{}{
+            "status":              "paid",
+            "razorpay_payment_id": razorpayPaymentID,
+        }).Error
+
+    if err != nil {
+        return 0, err
+    }
+
+    
+    err = tx.Model(&domain.Order{}).
+        Where("id = ?", payment.OrderID).
+        Updates(map[string]interface{}{
+            "payment_status": "paid",
+            "order_status":   "placed",
+        }).Error
+
+    if err != nil {
+        return 0, err
+    }
+
+    // Update order after successful payment.
+    err = tx.Model(&domain.OrderItem{}).
+        Where("order_id = ? AND item_status = ?",
+            payment.OrderID,
+            "pending",
+        ).
+        Update("item_status", "placed").Error
+
+    if err != nil {
+        return 0, err
+    }
+
+    // Reduce product or variant stock.
+    err = ReduceStockAfterPaymentTx(
+        tx,
+        payment.OrderID,
+    )
+
+    if err != nil {
+        return 0, err
+    }
+
+    return payment.UserID, nil
 }
 
-// Record a failed payment without overwriting a paid payment.
-func ProcessWebhookPaymentFailureTx(
-	tx *gorm.DB,
-	razorpayOrderID string,
-	razorpayPaymentID string,
-) error {
-	var payment domain.Payment
+func ProcessWebhookPaymentFailureTx(tx *gorm.DB,razorpayOrderID string,razorpayPaymentID string,) error {
 
-	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("razorpay_order_id = ?", razorpayOrderID).
-		First(&payment).Error
-	if err != nil {
-		return err
-	}
+    var payment domain.Payment
 
-	if payment.Status == "paid" {
-		return nil
-	}
+    err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+        Where("razorpay_order_id = ?", razorpayOrderID).
+        First(&payment).Error
 
-	err = tx.Model(&domain.Payment{}).
-		Where("id = ? AND status <> ?", payment.ID, "paid").
-		Updates(map[string]interface{}{
-			"status":              "failed",
-			"razorpay_payment_id": razorpayPaymentID,
-		}).Error
-	if err != nil {
-		return err
-	}
+    if err != nil {
+        return err
+    }
 
-	return tx.Model(&domain.Order{}).
-		Where("id = ? AND payment_status <> ?", payment.OrderID, "paid").
-		Update("payment_status", "failed").Error
+    
+    if payment.Status == "paid" {
+        return nil
+    }
+
+    var order domain.Order
+
+    err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+        First(&order, payment.OrderID).Error
+
+    if err != nil {
+        return err
+    }
+
+    if order.PaymentStatus == "paid" {
+        return nil
+    }
+
+    if order.OrderStatus != "pending" &&
+        order.OrderStatus != "payment_failed" {
+        return errors.New("order is not awaiting payment")
+    }
+
+   
+    err = tx.Model(&domain.Payment{}).
+        Where("id = ?", payment.ID).
+        Updates(map[string]interface{}{
+            "status":              "failed",
+            "razorpay_payment_id": razorpayPaymentID,
+        }).Error
+
+    if err != nil {
+        return err
+    }
+
+   
+    err = tx.Model(&domain.Order{}).
+        Where("id = ?", payment.OrderID).
+        Updates(map[string]interface{}{
+            "payment_status": "failed",
+            "order_status":   "payment_failed",
+        }).Error
+
+    if err != nil {
+        return err
+    }
+
+    // unpaid order items pending.
+    return tx.Model(&domain.OrderItem{}).
+        Where(
+            "order_id = ? AND item_status IN ?",
+            payment.OrderID,
+            []string{"pending", "placed"},
+        ).
+        Update("item_status", "pending").Error
 }

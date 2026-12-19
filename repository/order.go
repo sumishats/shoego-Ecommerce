@@ -82,6 +82,24 @@ func UpdateOrderStatus(orderID uint, status string) error {
 		return err
 	}
 
+	if order.PaymentMethod == "razorpay" ||
+    order.PaymentMethod == "wallet" {
+
+    if order.PaymentStatus != "paid" {
+        return errors.New(
+            "cannot process an unpaid online order",
+        )
+    }
+
+    if status == "pending" ||
+        status == "payment_failed" {
+
+        return errors.New(
+            "cannot change a paid order to an unpaid status",
+        )
+    }
+}
+
 	if status == "returned" {
 
 		for _, item := range order.OrderItems {
@@ -290,6 +308,13 @@ func CancelOrderItemTransaction(userID uint, orderID string, itemID uint, reason
 
 		if err != nil {
 			return err
+		}
+		if order.PaymentMethod == "razorpay" &&
+			order.PaymentStatus != "paid" {
+
+			return errors.New(
+				"unpaid razorpay order items cannot be cancelled",
+			)
 		}
 
 		if order.OrderStatus == "delivered" ||
