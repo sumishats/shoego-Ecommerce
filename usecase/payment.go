@@ -17,7 +17,6 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 func CreateRazorpayOrder(userID uint, req models.CreateRazorpayOrderRequest) (*models.CreateRazorpayOrderResponse, error) {
@@ -92,6 +91,7 @@ func CreateRazorpayOrder(userID uint, req models.CreateRazorpayOrderRequest) (*m
 			Quantity:   item.Quantity,
 			Price:      price,
 			TotalPrice: math.Round(price*float64(item.Quantity)*100) / 100,
+			ItemStatus: "pending",
 		})
 	}
 
@@ -135,9 +135,8 @@ func CreateRazorpayOrder(userID uint, req models.CreateRazorpayOrderRequest) (*m
 		FinalAmount:     checkout.FinalAmount,
 	}, nil
 }
-
 func VerifyPayment(userID uint, req models.VerifyPaymentRequest) error {
-	
+
 	payment, err := repository.GetPaymentByRazorpayOrderID(
 		req.RazorpayOrderID,
 	)
@@ -145,18 +144,18 @@ func VerifyPayment(userID uint, req models.VerifyPaymentRequest) error {
 		return err
 	}
 
-	
 	if payment.UserID != userID {
 		return errors.New("payment does not belong to this user")
 	}
 
-
+	// Verify Razorpay signature.
 	data := payment.RazorpayOrderID + "|" + req.RazorpayPaymentID
 
 	h := hmac.New(
 		sha256.New,
 		[]byte(config.AppConfig.RAZORPAY_KEY_SECRET),
 	)
+
 	h.Write([]byte(data))
 
 	expectedSignature := hex.EncodeToString(h.Sum(nil))
@@ -169,91 +168,105 @@ func VerifyPayment(userID uint, req models.VerifyPaymentRequest) error {
 		return errors.New("payment verification failed")
 	}
 
-	
-	err = database.DB.Transaction(func(tx *gorm.DB) error {
-		var currentPayment domain.Payment
-
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("id = ?", payment.ID).
-			First(&currentPayment).Error
-		if err != nil {
-			return err
-		}
-
-		if currentPayment.UserID != userID {
-			return errors.New("payment does not belong to this user")
-		}
-
-		
-		if currentPayment.Status == "paid" {
-			return nil
-		}
-
-		
-		err = repository.UpdateRazorpayDetailsTx(
-			tx,
-			currentPayment.OrderID,
-			req.RazorpayPaymentID,
-			receivedSignature,
-		)
-		if err != nil {
-			return err
-		}
-
-		
-		err = repository.UpdatePaymentStatusTx(
-			tx,
-			currentPayment.OrderID,
-			"paid",
-		)
-		if err != nil {
-			return err
-		}
-
-		
-		err = tx.Model(&domain.Order{}).
-			Where("id = ?", currentPayment.OrderID).
-			Update("order_status", "placed").Error
-		if err != nil {
-			return err
-		}
-
-		
-		err = repository.ReduceStockAfterPaymentTx(
-			tx,
-			currentPayment.OrderID,
-		)
-		if err != nil {
-			return err
-		}
-
-		return nil
-	})
+	// Confirm actual payment status with Razorpay.
+	result, err := config.RazorpayClient.Payment.Fetch(
+		req.RazorpayPaymentID,
+		nil,
+		nil,
+	)
 	if err != nil {
 		return err
 	}
 
+	razorpayOrderID, _ := result["order_id"].(string)
+	status, _ := result["status"].(string)
+	currency, _ := result["currency"].(string)
 
-	if err := repository.ClearCartByUserID(userID); err != nil {
-		fmt.Println("Cart clearing failed:", err)
+	if razorpayOrderID != payment.RazorpayOrderID {
+		return errors.New("razorpay order mismatch")
+	}
+
+	if status != "captured" {
+		return errors.New("payment is not captured yet")
+	}
+
+	if currency != "INR" {
+		return errors.New("unexpected payment currency")
+	}
+
+	amount, ok := result["amount"].(float64)
+	if !ok {
+		return errors.New("invalid razorpay payment amount")
+	}
+
+	if amount <= 0 || math.Trunc(amount) != amount {
+		return errors.New("invalid razorpay payment amount")
+	}
+
+	amountPaise := int64(amount)
+
+	expectedPaise := int64(math.Round(payment.Amount * 100))
+
+	if amountPaise != expectedPaise {
+		return errors.New("payment amount mismatch")
+	}
+
+	var paidUserID uint
+
+	err = database.DB.Transaction(func(tx *gorm.DB) error {
+
+		id, err := repository.ProcessWebhookPaymentSuccessTx(
+			tx,
+			req.RazorpayOrderID,
+			req.RazorpayPaymentID,
+			amountPaise,
+		)
+		if err != nil {
+			return err
+		}
+
+		paidUserID = id
+
+		return tx.Model(&domain.Payment{}).
+			Where("id = ? AND razorpay_payment_id = ?",
+				payment.ID,
+				req.RazorpayPaymentID,
+			).
+			Update("razorpay_signature", receivedSignature).Error
+	})
+
+	if err != nil {
+		return err
+	}
+
+	if paidUserID != 0 {
+		if err := repository.ClearCartByUserID(paidUserID); err != nil {
+			fmt.Println("Cart clearing failed:", err)
+		}
 	}
 
 	return nil
 }
 
+
 func HandlePaymentFailure(userID uint, req models.PaymentFailureRequest) error {
 
-	payment, err := repository.GetPaymentByRazorpayOrderID(req.RazorpayOrderID)
+	payment, err := repository.GetPaymentByRazorpayOrderID(
+		req.RazorpayOrderID,
+	)
 	if err != nil {
 		return err
 	}
 
-	
 	if payment.UserID != userID {
 		return errors.New("payment does not belong to this user")
 	}
 
-	
+	if payment.Status == "paid" {
+		return errors.New("payment is already completed")
+	}
+
+	// Confirm payment failure directly with Razorpay.
 	result, err := config.RazorpayClient.Payment.Fetch(
 		req.RazorpayPaymentID,
 		nil,
@@ -274,46 +287,13 @@ func HandlePaymentFailure(userID uint, req models.PaymentFailureRequest) error {
 		return errors.New("razorpay has not confirmed payment failure")
 	}
 
-	
 	return database.DB.Transaction(func(tx *gorm.DB) error {
-		var currentPayment domain.Payment
 
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("id = ?", payment.ID).
-			First(&currentPayment).Error
-		if err != nil {
-			return err
-		}
-
-		
-		if currentPayment.UserID != userID {
-			return errors.New("payment does not belong to this user")
-		}
-
-		if currentPayment.Status == "paid" {
-			return errors.New("payment is already completed")
-		}
-
-		
-		err = tx.Model(&domain.Payment{}).
-			Where("id = ? AND status <> ?", currentPayment.ID, "paid").
-			Updates(map[string]interface{}{
-				"status":              "failed",
-				"razorpay_payment_id": req.RazorpayPaymentID,
-			}).Error
-		if err != nil {
-			return err
-		}
-
-		
-		err = tx.Model(&domain.Order{}).
-			Where("id = ? AND payment_status <> ?", currentPayment.OrderID, "paid").
-			Update("payment_status", "failed").Error
-		if err != nil {
-			return err
-		}
-
-		return nil
+		return repository.ProcessWebhookPaymentFailureTx(
+			tx,
+			req.RazorpayOrderID,
+			req.RazorpayPaymentID,
+		)
 	})
 }
 
@@ -381,7 +361,7 @@ func HandleRazorpayWebhook(rawBody []byte) error {
 		return nil
 
 	default:
-		
+
 		return nil
 	}
 }
