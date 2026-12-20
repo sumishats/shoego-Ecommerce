@@ -30,11 +30,12 @@ type UserLoginResponse struct {
 	ID       uint   `json:"id" gorm:"column:id"`
 	Name     string `json:"name" gorm:"column:name"`
 	Email    string `json:"email" gorm:"column:email"`
-	Password string `json:"password" gorm:"column:password"`
+	Password string `json:"-" gorm:"column:password"`
 	Phone    string `json:"phone" gorm:"column:phone"`
 	Blocked  bool   `json:"blocked" gorm:"column:blocked"`
-	IsAdmin  bool   `json:"isadmin" gorm:"column:isadmin"`
+	IsAdmin  bool   `json:"is_admin" gorm:"column:is_admin"`
 }
+
 type UserProfileResponse struct {
 	ID           uint              `json:"id"`
 	Name         string            `json:"name"`

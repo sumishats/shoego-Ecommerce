@@ -69,23 +69,32 @@ func UserLogged(user models.UserLogin) (*models.TokenUser, error) {
 
 	_, err := mail.ParseAddress(user.Email)
 	if err != nil {
-		return &models.TokenUser{}, errors.New("EMAIL SHOULD BE CORRECT FORMAT")
+		return nil, errors.New("email should be in correct format")
 	}
 
-
+	// Fetch user details from database
 	userDetails, err := repository.FindUserDetailByEmail(user)
 	if err != nil {
-		return &models.TokenUser{}, err
+		return nil, err
 	}
+
 	if userDetails.ID == 0 {
-		return &models.TokenUser{}, models.ErrEmailNotFound
+		return nil, models.ErrEmailNotFound
 	}
 
-	err = bcrypt.CompareHashAndPassword([]byte(userDetails.Password), []byte(user.Password))
-	if err != nil {
-		log.Println("password mismatch")
+	// Verify password
+	err = bcrypt.CompareHashAndPassword(
+		[]byte(userDetails.Password),
+		[]byte(user.Password),
+	)
 
-		return &models.TokenUser{}, errors.New("hashed password not matching")
+	if err != nil {
+		return nil, errors.New("invalid email or password")
+	}
+
+	// NEW: Check whether the user is blocked
+	if userDetails.Blocked {
+		return nil, models.ErrUserBlocked
 	}
 
 	userResp := models.SignupDetailResponse{
@@ -95,13 +104,16 @@ func UserLogged(user models.UserLogin) (*models.TokenUser, error) {
 		Phone: userDetails.Phone,
 	}
 
+	// Generate access token
 	accessToken, err := helper.GenerateAccessToken(userResp)
 	if err != nil {
-		return &models.TokenUser{}, errors.New("could not create access token")
+		return nil, errors.New("could not create access token")
 	}
+
+	// Generate refresh token
 	refreshToken, err := helper.GenerateRefreshToken(userResp)
 	if err != nil {
-		return &models.TokenUser{}, errors.New("could not create refresh token")
+		return nil, errors.New("could not create refresh token")
 	}
 
 	return &models.TokenUser{
@@ -110,6 +122,51 @@ func UserLogged(user models.UserLogin) (*models.TokenUser, error) {
 		RefreshToken: refreshToken,
 	}, nil
 }
+// func UserLogged(user models.UserLogin) (*models.TokenUser, error) {
+
+// 	_, err := mail.ParseAddress(user.Email)
+// 	if err != nil {
+// 		return &models.TokenUser{}, errors.New("EMAIL SHOULD BE CORRECT FORMAT")
+// 	}
+
+
+// 	userDetails, err := repository.FindUserDetailByEmail(user)
+// 	if err != nil {
+// 		return &models.TokenUser{}, err
+// 	}
+// 	if userDetails.ID == 0 {
+// 		return &models.TokenUser{}, models.ErrEmailNotFound
+// 	}
+
+// 	err = bcrypt.CompareHashAndPassword([]byte(userDetails.Password), []byte(user.Password))
+// 	if err != nil {
+// 		log.Println("password mismatch")
+
+// 		return &models.TokenUser{}, errors.New("hashed password not matching")
+// 	}
+
+// 	userResp := models.SignupDetailResponse{
+// 		ID:    int(userDetails.ID),
+// 		Name:  userDetails.Name,
+// 		Email: userDetails.Email,
+// 		Phone: userDetails.Phone,
+// 	}
+
+// 	accessToken, err := helper.GenerateAccessToken(userResp)
+// 	if err != nil {
+// 		return &models.TokenUser{}, errors.New("could not create access token")
+// 	}
+// 	refreshToken, err := helper.GenerateRefreshToken(userResp)
+// 	if err != nil {
+// 		return &models.TokenUser{}, errors.New("could not create refresh token")
+// 	}
+
+// 	return &models.TokenUser{
+// 		User:         userResp,
+// 		AccessToken:  accessToken,
+// 		RefreshToken: refreshToken,
+// 	}, nil
+// }
 
 func GetUserProfile(userID uint) (*models.UserProfileResponse, error) {
 	user, err := repository.GetUserByID(userID)

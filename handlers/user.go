@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"os"
 	"shoego/models"
 	"shoego/response"
 	"shoego/usecase"
@@ -65,51 +66,109 @@ func Signup(c *gin.Context) {
 // @Router /login [post]
 
 func UserLoginWithPassword(c *gin.Context) {
-	var LoginUser models.UserLogin
+	var loginUser models.UserLogin
 
-	if err := c.ShouldBindJSON(&LoginUser); err != nil {
-		erres := response.ClientResponse(http.StatusBadGateway, "Login field provided in wrong way ", nil, err.Error())
-		c.JSON(http.StatusBadGateway, erres)
+	if err := c.ShouldBindJSON(&loginUser); err != nil {
+		errRes := response.ClientResponse(http.StatusBadRequest,"invalid login request",nil,err.Error(),)
+		c.JSON(http.StatusBadRequest, errRes)
 		return
 	}
 
-	if err := validator.New().Struct(LoginUser); err != nil {
-		erres := response.ClientResponse(http.StatusBadGateway, "Login field was wrong formate ", nil, err.Error())
-		c.JSON(http.StatusBadGateway, erres)
+	if err := validator.New().Struct(loginUser); err != nil {
+		errRes := response.ClientResponse(http.StatusBadRequest,"invalid login fields",nil,err.Error(),)
+		c.JSON(http.StatusBadRequest, errRes)
 		return
 	}
 
-	LogedUser, err := usecase.UserLogged(LoginUser)
+	loggedUser, err := usecase.UserLogged(loginUser)
 
-	if errors.Is(err, models.ErrEmailNotFound) {
-
-		erres := response.ClientResponse(http.StatusBadRequest, "invalid email", nil, err.Error())
-		c.JSON(http.StatusBadRequest, erres)
+	// NEW: Check blocked user error
+	if errors.Is(err, models.ErrUserBlocked) {
+		errRes := response.ClientResponse(http.StatusForbidden,"your account has been blocked",nil,nil,)
+		c.JSON(http.StatusForbidden, errRes)
 		return
 	}
+
+	// Invalid email or password
+	if errors.Is(err, models.ErrEmailNotFound) ||
+		(err != nil && err.Error() == "invalid email or password") {
+
+		errRes := response.ClientResponse(http.StatusUnauthorized,"invalid email or password",nil,nil,)
+		c.JSON(http.StatusUnauthorized, errRes)
+		return
+	}
+
+	// Other errors
 	if err != nil {
-
-		erres := response.ClientResponse(502, "server error from usecase", nil, err.Error())
-		c.JSON(http.StatusBadGateway, erres)
+		errRes := response.ClientResponse(http.StatusInternalServerError,"failed to login",nil,nil,)
+		c.JSON(http.StatusInternalServerError, errRes)
 		return
 	}
 
 	c.SetSameSite(http.SameSiteLaxMode)
 
+	secureCookie := os.Getenv("APP_ENV") == "production"
+
 	c.SetCookie(
-		"Authorization",      
-		LogedUser.AccessToken, 
-		15*60,                 // Cookie lifetime: 15 mint
-		"/",                  
-		"",                   
-		false,                 
-		true,               
+		"Authorization",
+		loggedUser.AccessToken,
+		15*60,
+		"/",
+		"",
+		secureCookie,
+		true,
 	)
 
-	successres := response.ClientResponse(http.StatusCreated, "succesed login user", LogedUser, nil)
-
-	c.JSON(http.StatusOK, successres)
+	successRes := response.ClientResponse(http.StatusOK,"user logged in successfully",loggedUser,nil,)
+	c.JSON(http.StatusOK, successRes)
 }
+
+// func UserLoginWithPassword(c *gin.Context) {
+// 	var LoginUser models.UserLogin
+
+// 	if err := c.ShouldBindJSON(&LoginUser); err != nil {
+// 		erres := response.ClientResponse(http.StatusBadGateway, "Login field provided in wrong way ", nil, err.Error())
+// 		c.JSON(http.StatusBadGateway, erres)
+// 		return
+// 	}
+
+// 	if err := validator.New().Struct(LoginUser); err != nil {
+// 		erres := response.ClientResponse(http.StatusBadGateway, "Login field was wrong formate ", nil, err.Error())
+// 		c.JSON(http.StatusBadGateway, erres)
+// 		return
+// 	}
+
+// 	LogedUser, err := usecase.UserLogged(LoginUser)
+
+// 	if errors.Is(err, models.ErrEmailNotFound) {
+
+// 		erres := response.ClientResponse(http.StatusBadRequest, "invalid email", nil, err.Error())
+// 		c.JSON(http.StatusBadRequest, erres)
+// 		return
+// 	}
+// 	if err != nil {
+
+// 		erres := response.ClientResponse(502, "server error from usecase", nil, err.Error())
+// 		c.JSON(http.StatusBadGateway, erres)
+// 		return
+// 	}
+
+// 	c.SetSameSite(http.SameSiteLaxMode)
+
+// 	c.SetCookie(
+// 		"Authorization",
+// 		LogedUser.AccessToken,
+// 		15*60,                 // Cookie lifetime: 15 mint
+// 		"/",
+// 		"",
+// 		false,
+// 		true,
+// 	)
+
+// 	successres := response.ClientResponse(http.StatusCreated, "succesed login user", LogedUser, nil)
+
+// 	c.JSON(http.StatusOK, successres)
+// }
 
 // user profile
 func GetProfile(c *gin.Context) {
