@@ -123,53 +123,6 @@ func UserLoginWithPassword(c *gin.Context) {
 	c.JSON(http.StatusOK, successRes)
 }
 
-// func UserLoginWithPassword(c *gin.Context) {
-// 	var LoginUser models.UserLogin
-
-// 	if err := c.ShouldBindJSON(&LoginUser); err != nil {
-// 		erres := response.ClientResponse(http.StatusBadGateway, "Login field provided in wrong way ", nil, err.Error())
-// 		c.JSON(http.StatusBadGateway, erres)
-// 		return
-// 	}
-
-// 	if err := validator.New().Struct(LoginUser); err != nil {
-// 		erres := response.ClientResponse(http.StatusBadGateway, "Login field was wrong formate ", nil, err.Error())
-// 		c.JSON(http.StatusBadGateway, erres)
-// 		return
-// 	}
-
-// 	LogedUser, err := usecase.UserLogged(LoginUser)
-
-// 	if errors.Is(err, models.ErrEmailNotFound) {
-
-// 		erres := response.ClientResponse(http.StatusBadRequest, "invalid email", nil, err.Error())
-// 		c.JSON(http.StatusBadRequest, erres)
-// 		return
-// 	}
-// 	if err != nil {
-
-// 		erres := response.ClientResponse(502, "server error from usecase", nil, err.Error())
-// 		c.JSON(http.StatusBadGateway, erres)
-// 		return
-// 	}
-
-// 	c.SetSameSite(http.SameSiteLaxMode)
-
-// 	c.SetCookie(
-// 		"Authorization",
-// 		LogedUser.AccessToken,
-// 		15*60,                 // Cookie lifetime: 15 mint
-// 		"/",
-// 		"",
-// 		false,
-// 		true,
-// 	)
-
-// 	successres := response.ClientResponse(http.StatusCreated, "succesed login user", LogedUser, nil)
-
-// 	c.JSON(http.StatusOK, successres)
-// }
-
 // user profile
 func GetProfile(c *gin.Context) {
 

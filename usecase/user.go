@@ -122,51 +122,6 @@ func UserLogged(user models.UserLogin) (*models.TokenUser, error) {
 		RefreshToken: refreshToken,
 	}, nil
 }
-// func UserLogged(user models.UserLogin) (*models.TokenUser, error) {
-
-// 	_, err := mail.ParseAddress(user.Email)
-// 	if err != nil {
-// 		return &models.TokenUser{}, errors.New("EMAIL SHOULD BE CORRECT FORMAT")
-// 	}
-
-
-// 	userDetails, err := repository.FindUserDetailByEmail(user)
-// 	if err != nil {
-// 		return &models.TokenUser{}, err
-// 	}
-// 	if userDetails.ID == 0 {
-// 		return &models.TokenUser{}, models.ErrEmailNotFound
-// 	}
-
-// 	err = bcrypt.CompareHashAndPassword([]byte(userDetails.Password), []byte(user.Password))
-// 	if err != nil {
-// 		log.Println("password mismatch")
-
-// 		return &models.TokenUser{}, errors.New("hashed password not matching")
-// 	}
-
-// 	userResp := models.SignupDetailResponse{
-// 		ID:    int(userDetails.ID),
-// 		Name:  userDetails.Name,
-// 		Email: userDetails.Email,
-// 		Phone: userDetails.Phone,
-// 	}
-
-// 	accessToken, err := helper.GenerateAccessToken(userResp)
-// 	if err != nil {
-// 		return &models.TokenUser{}, errors.New("could not create access token")
-// 	}
-// 	refreshToken, err := helper.GenerateRefreshToken(userResp)
-// 	if err != nil {
-// 		return &models.TokenUser{}, errors.New("could not create refresh token")
-// 	}
-
-// 	return &models.TokenUser{
-// 		User:         userResp,
-// 		AccessToken:  accessToken,
-// 		RefreshToken: refreshToken,
-// 	}, nil
-// }
 
 func GetUserProfile(userID uint) (*models.UserProfileResponse, error) {
 	user, err := repository.GetUserByID(userID)

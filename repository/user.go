@@ -102,18 +102,6 @@ func FindUserDetailByEmail(user models.UserLogin) (models.UserLoginResponse, err
 	return userDetails, nil
 }
 
-// func FindUserDetailByEmail(user models.UserLogin) (models.UserLoginResponse, error) {
-// 	var UserDetails models.UserLoginResponse
-
-// 	//get user for db
-// 	err := database.DB.Raw(`SELECT * FROM users WHERE email = ? AND blocked = false LIMIT 1`, user.Email).Scan(&UserDetails).Error
-
-// 	if err != nil {
-// 		return models.UserLoginResponse{}, errors.New("error searching users by email")
-// 	}
-
-// 	return UserDetails, nil
-// }
 
 func FindUserByEmail(email string) (*domain.User, error) {
 	var User domain.User
