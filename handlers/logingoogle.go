@@ -7,6 +7,7 @@ import (
 	"shoego/helper"
 	"shoego/models"
 	"shoego/repository"
+	"shoego/response"
 	"shoego/usecase"
 
 	"github.com/gin-gonic/gin"
@@ -39,28 +40,35 @@ func GoogleLogin(c *gin.Context) {
 // @Router /auth/google/callback [get]
 
 func GoogleCallback(c *gin.Context) {
-	
-	code := c.Query("code") // get code from url query params 
+
+	code := c.Query("code")
+
 	if code == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "code not found"})
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "code not found",
+		})
 		return
 	}
 
 	googleUser, err := usecase.GetGoogleUser(code)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": err.Error(),
+		})
 		return
 	}
 
 	existingUser, err := repository.FindUserByEmail(googleUser.Email)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": err.Error(),
+		})
 		return
 	}
 
 	var userData *domain.User
 
-	//if user not exist  ,create user
+	// If user does not exist, create a new user
 	if existingUser == nil {
 		newUser := domain.User{
 			Name:     googleUser.Name,
@@ -73,13 +81,29 @@ func GoogleCallback(c *gin.Context) {
 
 		createdUser, err := repository.CreateGoogleUser(newUser)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error": err.Error(),
+			})
 			return
 		}
 
 		userData = createdUser
-	} else { 
+	} else {
 		userData = existingUser
+	}
+
+	// NEW: Check whether the user is blocked
+	if userData.Blocked {
+		c.JSON(
+			http.StatusForbidden,
+			response.ClientResponse(
+				http.StatusForbidden,
+				"your account has been blocked",
+				nil,
+				nil,
+			),
+		)
+		return
 	}
 
 	userResp := models.SignupDetailResponse{
@@ -91,13 +115,17 @@ func GoogleCallback(c *gin.Context) {
 
 	accessToken, err := helper.GenerateAccessToken(userResp)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to generate access token"})
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "failed to generate access token",
+		})
 		return
 	}
 
 	refreshToken, err := helper.GenerateRefreshToken(userResp)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to generate refresh token"})
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "failed to generate refresh token",
+		})
 		return
 	}
 

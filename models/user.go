@@ -1,12 +1,6 @@
 package models
 
-// type SignupDetail struct {
-// 	Name     string `json:"name"`
-// 	Email    string `json:"email" gorm:"unique;not null"`
-// 	Password string `json:"password"`
-// 	Phone    string `json:"phone"`
-// 	ReferralCode string `json:"referral_code"`
-// }
+
 type SignupDetail struct {
 	Name         string `json:"name" validate:"required,min=3,max=50"`
 	Email        string `json:"email" validate:"required,email"`
@@ -30,11 +24,12 @@ type UserLoginResponse struct {
 	ID       uint   `json:"id" gorm:"column:id"`
 	Name     string `json:"name" gorm:"column:name"`
 	Email    string `json:"email" gorm:"column:email"`
-	Password string `json:"password" gorm:"column:password"`
+	Password string `json:"-" gorm:"column:password"`
 	Phone    string `json:"phone" gorm:"column:phone"`
 	Blocked  bool   `json:"blocked" gorm:"column:blocked"`
-	IsAdmin  bool   `json:"isadmin" gorm:"column:isadmin"`
+	IsAdmin  bool   `json:"is_admin" gorm:"column:is_admin"`
 }
+
 type UserProfileResponse struct {
 	ID           uint              `json:"id"`
 	Name         string            `json:"name"`
